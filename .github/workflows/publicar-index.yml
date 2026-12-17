@@ -1,0 +1,33 @@
+name: Publicar index raiz
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gerar banner OG e index raiz
+        run: |
+          pip install --quiet pillow
+          python3 - <<'PY'
+          import base64, io, os, re
+          from PIL import Image
+          html = open('jacare-achou-links.html', encoding='utf-8').read()
+          m = re.search(r'class="banner"[^>]*>\s*<img src="data:image/jpeg;base64,([A-Za-z0-9+/=]+)"', html)
+          assert m, 'banner nao encontrado'
+          img = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert('RGB')
+          print('banner original', img.size)
+          os.makedirs('assets', exist_ok=True)
+          img.resize((1200, 630), Image.LANCZOS).save('assets/og-banner.jpg', quality=88, optimize=True)
+          os.replace('jacare-achou-links.html', 'index.html')
+          print('index e og-banner gerados')
+          PY
+      - name: Commit e push
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'Publicar HTML como index raiz e banner OG acessivel'
+          git push
