@@ -1,0 +1,32 @@
+name: Saude do site Jacare Achou
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: site-health
+  cancel-in-progress: true
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir dominio, HTTPS, banner e contagem
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 30 https://jacareachou.com.br/ -o /tmp/index.html
+          curl -fsSI --retry 3 --max-time 30 https://jacareachou.com.br/assets/og-banner.jpg | head -5
+          grep -qi "jacareachou.com.br" /tmp/index.html
+          grep -Eoi "[0-9]+ achados" /tmp/index.html | head -1
+          python3 - <<'PY'
+          import re,sys
+          html=open('/tmp/index.html',encoding='utf-8',errors='ignore').read()
+          counts=[int(x) for x in re.findall(r'(\d+)\s+achados',html,re.I)]
+          links=re.findall(r'href=["\'](https?://[^"\']+)',html)
+          print(f"achados={max(counts) if counts else 0} links_externos={len(links)} bytes={len(html)}")
+          if not counts or max(counts)<100: sys.exit('contagem de achados suspeita')
+          if 'og:image' not in html: sys.exit('og:image ausente')
+          PY

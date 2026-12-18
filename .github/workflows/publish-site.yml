@@ -1,0 +1,64 @@
+name: Publicar site sem regressao
+on:
+  workflow_dispatch:
+    inputs:
+      expected_count:
+        description: "Contagem esperada de achados (ex.: 151)"
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: publish-jacareachou
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Validar e promover HTML sem regredir contagem
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.expected_count }}
+        run: |
+          set -euo pipefail
+          test -f incoming/jacare-achou-links.html
+          python3 - <<'PY'
+          import os,re,sys
+          def count(path):
+              try: html=open(path,encoding='utf-8',errors='ignore').read()
+              except FileNotFoundError: return 0,''
+              vals=[int(x) for x in re.findall(r'(\d+)\s+achados',html,re.I)]
+              return (max(vals) if vals else 0),html
+          expected=int(os.environ['EXPECTED'])
+          new,html=count('incoming/jacare-achou-links.html')
+          old,_=count('index.html')
+          print(f"atual={old} novo={new} esperado={expected}")
+          if new!=expected: sys.exit('contagem nova difere da esperada; abortando')
+          if new<old: sys.exit('regressao detectada; abortando sem publicar')
+          if 'og:image' not in html or 'jacareachou.com.br' not in html: sys.exit('metadados ausentes')
+          PY
+          cp incoming/jacare-achou-links.html index.html
+          if [ -f incoming/og-banner.jpg ]; then mkdir -p assets; cp incoming/og-banner.jpg assets/og-banner.jpg; fi
+          rm -rf incoming
+      - name: Commit somente se mudou
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then echo "sem mudancas"; exit 0; fi
+          git config user.name "jacareachou-bot"
+          git config user.email "actions@github.com"
+          git add index.html assets/og-banner.jpg incoming
+          git commit -m "Publicar site ${{ inputs.expected_count }} achados"
+          git push
+      - name: Verificar dominio apos Pages
+        shell: bash
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsSL --max-time 30 https://jacareachou.com.br/ | grep -qi "${{ inputs.expected_count }} achados"; then echo OK; exit 0; fi
+            sleep 15
+          done
+          echo "Pages ainda nao refletiu; conferir manualmente"; exit 1
