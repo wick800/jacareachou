@@ -14,7 +14,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,9 +56,27 @@ jobs:
           git push
       - name: Verificar dominio apos Pages
         shell: bash
+        env:
+          EXPECTED: ${{ inputs.expected_count }}
         run: |
-          for i in $(seq 1 12); do
-            if curl -fsSL --max-time 30 https://jacareachou.com.br/ | grep -qi "${{ inputs.expected_count }} achados"; then echo OK; exit 0; fi
-            sleep 15
+          set -uo pipefail
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          found="nenhuma contagem encontrada"
+          for i in $(seq 1 30); do
+            url="https://jacareachou.com.br/?verificacao=${GITHUB_RUN_ID}-${i}-$(date +%s)"
+            if curl -fsSL --silent --show-error --max-time 30 -o "$tmp" "$url"; then
+              if grep -qiE "(^|[^0-9])${EXPECTED}[[:space:]]+achados" "$tmp"; then
+                echo "OK: dominio refletiu ${EXPECTED} achados na tentativa ${i}/30"
+                exit 0
+              fi
+              maior="$(grep -oiE '[0-9]+[[:space:]]+achados' "$tmp" | grep -oE '[0-9]+' | sort -nr | head -n 1 || true)"
+              if [ -n "$maior" ]; then found="${maior} achados"; else found="nenhuma contagem encontrada"; fi
+            else
+              found="falha ao baixar o dominio (curl)"
+            fi
+            echo "tentativa ${i}/30: esperado '${EXPECTED} achados', encontrado '${found}'; aguardando propagacao do Pages..."
+            if [ "$i" -lt 30 ]; then sleep 20; fi
           done
-          echo "Pages ainda nao refletiu; conferir manualmente"; exit 1
+          echo "ERRO: apos cerca de 10 minutos o dominio nao refletiu a publicacao. Esperado: '${EXPECTED} achados'. Ultimo encontrado: '${found}'. URL verificada: https://jacareachou.com.br/"
+          exit 1
