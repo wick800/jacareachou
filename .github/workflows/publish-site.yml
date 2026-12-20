@@ -25,6 +25,11 @@ jobs:
           EXPECTED: ${{ inputs.expected_count }}
         run: |
           set -euo pipefail
+          if [ ! -f incoming/jacare-achou-links.html ]; then
+            for f in incoming/jacare-achou-links-*.html; do
+              if [ -f "$f" ]; then mv "$f" incoming/jacare-achou-links.html; fi
+            done
+          fi
           test -f incoming/jacare-achou-links.html
           python3 - <<'PY'
           import os,re,sys
@@ -42,6 +47,9 @@ jobs:
           if 'og:image' not in html or 'jacareachou.com.br' not in html: sys.exit('metadados ausentes')
           PY
           cp incoming/jacare-achou-links.html index.html
+          for f in incoming/morde-ou-foge-*.html; do
+            if [ -f "$f" ]; then cp "$f" morde-ou-foge.html; fi
+          done
           if [ -f incoming/og-banner.jpg ]; then mkdir -p assets; cp incoming/og-banner.jpg assets/og-banner.jpg; fi
           rm -rf incoming
       - name: Commit somente se mudou
@@ -51,7 +59,7 @@ jobs:
           if git diff --quiet; then echo "sem mudancas"; exit 0; fi
           git config user.name "jacareachou-bot"
           git config user.email "actions@github.com"
-          git add index.html assets/og-banner.jpg incoming
+          git add index.html morde-ou-foge.html assets/og-banner.jpg incoming
           git commit -m "Publicar site ${{ inputs.expected_count }} achados"
           git push
       - name: Verificar dominio apos Pages
