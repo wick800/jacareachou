@@ -1,0 +1,37 @@
+name: unpack-assets-temp
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extrair assets/produtos do pacote temporario
+        run: |
+          set -euo pipefail
+          test -f incoming/upgrade-publish-187.zip
+          mkdir -p /tmp/pacote assets/produtos
+          unzip -q incoming/upgrade-publish-187.zip -d /tmp/pacote
+          SRC=""
+          for d in /tmp/pacote/publish/assets/produtos /tmp/pacote/assets/produtos; do
+            if [ -d "$d" ]; then SRC="$d"; break; fi
+          done
+          if [ -z "$SRC" ]; then echo "ERRO: assets/produtos nao encontrado no zip"; find /tmp/pacote -maxdepth 4 -type d; exit 1; fi
+          cp "$SRC"/*.webp assets/produtos/
+          COUNT=$(ls assets/produtos/*.webp | wc -l)
+          echo "webp em assets/produtos: $COUNT"
+          test "$COUNT" -ge 100
+          rm incoming/upgrade-publish-187.zip
+          rm .github/workflows/unpack-assets-temp.yml
+      - name: Commitar assets e remover temporarios
+        run: |
+          git config user.name "jacare-bot"
+          git config user.email "bot@jacareachou.com.br"
+          git add -A assets/produtos incoming .github/workflows/unpack-assets-temp.yml
+          git commit -m "upgrade: assets/produtos (imagens externalizadas) + remove pacote temporario"
+          git push
